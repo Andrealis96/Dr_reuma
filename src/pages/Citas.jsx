@@ -105,7 +105,32 @@ const guardarCitaConHorario = async (id, datos) => {
     const vieja = anterior?.data();
     const nuevaClave = claveHorarioPublico(datos.fecha, datos.hora);
     const antiguaClave = vieja ? claveHorarioPublico(vieja.fecha, vieja.hora) : "";
-    if (nuevaClave !== antiguaClave && cfg.ocupados[nuevaClave]) throw new Error("El horario ya está ocupado.");
+    
+if (nuevaClave !== antiguaClave && cfg.ocupados[nuevaClave]) {
+
+  // Verificar si realmente existe una cita en ese horario.
+  const citasDeEseDia = await getDocsFromServer(
+    query(
+      collection(db, "citas"),
+      where("fecha", "==", datos.fecha)
+    )
+  );
+
+  const ocupadaRealmente = citasDeEseDia.docs.some((d) =>
+    d.id !== id &&
+    claveHorarioPublico(d.data().fecha, d.data().hora) === nuevaClave
+  );
+
+  if (ocupadaRealmente) {
+    throw new Error("El horario ya está ocupado.");
+  }
+
+  // No existe ninguna cita real en ese horario.
+  // Corregir la marca antigua de ocupado.
+  delete cfg.ocupados[nuevaClave];
+
+}
+
     if (nuevaClave !== antiguaClave && (cfg.bloqueados[datos.fecha] || cfg.horasBloqueadas[nuevaClave])) throw new Error("El horario está bloqueado.");
     if (antiguaClave && antiguaClave !== nuevaClave) {
       const mismos = await getDocsFromServer(query(collection(db, "citas"), where("fecha", "==", vieja.fecha)));
