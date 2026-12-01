@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 
@@ -19,60 +20,55 @@ import {
   FaTimes
 } from "react-icons/fa";
 
-
 function AdminLayout({ children }) {
-
   const navigate = useNavigate();
   const location = useLocation();
 
   const [menuAbierto, setMenuAbierto] = useState(false);
-
 
   /* =========================
      CERRAR SESIÓN
   ========================= */
 
   const handleLogout = async () => {
+    const confirmar = window.confirm(
+      "¿Estás seguro de que querés cerrar sesión?"
+    );
 
-    await signOut(auth);
+    if (!confirmar) return;
 
-    navigate("/");
-
+    try {
+      await signOut(auth);
+      setMenuAbierto(false);
+      navigate("/");
+    } catch (error) {
+      console.error("Error al cerrar sesión:", error);
+      alert("No se pudo cerrar la sesión.");
+    }
   };
-
 
   /* =========================
      LINK ACTIVO
   ========================= */
 
   const isActive = (path) => {
-
     if (path === "/admin") {
-      return location.pathname === "/admin"
-        ? "active"
-        : "";
+      return location.pathname === "/admin" ? "active" : "";
     }
 
     return location.pathname.startsWith(path)
       ? "active"
       : "";
-
   };
-
 
   const cerrarMenu = () => {
     setMenuAbierto(false);
   };
 
-
   return (
-
     <div className="admin-layout-nuevo">
 
-
-      {/* =========================
-          BOTÓN MÓVIL
-      ========================= */}
+      {/* BOTÓN MÓVIL */}
 
       <button
         type="button"
@@ -83,24 +79,16 @@ function AdminLayout({ children }) {
         <FaBars />
       </button>
 
-
-      {/* =========================
-          FONDO MÓVIL
-      ========================= */}
+      {/* FONDO MÓVIL */}
 
       {menuAbierto && (
-
         <div
           className="admin-sidebar-overlay"
           onClick={cerrarMenu}
         />
-
       )}
 
-
-      {/* =========================
-          SIDEBAR DERECHA
-      ========================= */}
+      {/* SIDEBAR DERECHA */}
 
       <aside
         className={`admin-sidebar-derecha ${
@@ -108,8 +96,7 @@ function AdminLayout({ children }) {
         }`}
       >
 
-
-        {/* CERRAR EN CELULAR */}
+        {/* CERRAR MENÚ EN CELULAR */}
 
         <button
           type="button"
@@ -120,10 +107,26 @@ function AdminLayout({ children }) {
           <FaTimes />
         </button>
 
+        {/* =====================================
+            CABECERA COMPACTA
+            WEB - LOGO - CERRAR SESIÓN
+        ===================================== */}
 
-        {/* LOGO */}
+        <div className="admin-sidebar-header admin-sidebar-header-compacta">
 
-        <div className="admin-sidebar-header">
+          {/* VER SITIO WEB */}
+
+          <Link
+            to="/"
+            onClick={cerrarMenu}
+            className="admin-sidebar-header-accion"
+            title="Ver sitio web"
+            aria-label="Ver sitio web"
+          >
+            <FaGlobe />
+          </Link>
+
+          {/* LOGO DR. REUMA */}
 
           <img
             src={DrReumaLogo}
@@ -131,168 +134,101 @@ function AdminLayout({ children }) {
             className="admin-sidebar-logo"
           />
 
-          <div>
-            <strong>DR. REUMA</strong>
+          {/* CERRAR SESIÓN */}
 
-            <span>
-              Sistema Administrativo
-            </span>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="admin-sidebar-header-accion admin-sidebar-header-logout"
+            title="Cerrar sesión"
+            aria-label="Cerrar sesión"
+          >
+            <FaSignOutAlt />
+          </button>
+
+          {/* NOMBRE DEL SISTEMA */}
+
+          <div className="admin-sidebar-header-texto">
+            <strong>DR. REUMA</strong>
+            <span>Sistema Administrativo</span>
           </div>
 
         </div>
 
-
-        {/* NAVEGACIÓN */}
+        {/* =====================================
+            NAVEGACIÓN
+        ===================================== */}
 
         <nav className="admin-sidebar-nav">
-
 
           <Link
             to="/admin"
             onClick={cerrarMenu}
             className={`admin-sidebar-link ${isActive("/admin")}`}
           >
-
             <FaHome />
-
-            <span>
-              Inicio
-            </span>
-
+            <span>Inicio</span>
           </Link>
-
 
           <Link
             to="/admin/citas"
             onClick={cerrarMenu}
             className={`admin-sidebar-link ${isActive("/admin/citas")}`}
           >
-
             <FaCalendarAlt />
-
-            <span>
-              Agenda
-            </span>
-
+            <span>Agenda</span>
           </Link>
-
 
           <Link
             to="/admin/historias"
             onClick={cerrarMenu}
             className={`admin-sidebar-link ${isActive("/admin/historias")}`}
           >
-
             <FaNotesMedical />
-
-            <span>
-              Historias clínicas
-            </span>
-
+            <span>Historias clínicas</span>
           </Link>
 
+          <Link
+            to="/admin/pacientes"
+            onClick={cerrarMenu}
+            className={`admin-sidebar-link ${isActive("/admin/pacientes")}`}
+          >
+            <FaUserPlus />
+            <span>Nuevo paciente</span>
+          </Link>
 
-
-          
-{/* NUEVO PACIENTE */}
-
-<Link
-  to="/admin/pacientes"
-  onClick={cerrarMenu}
-  className={`admin-sidebar-link ${isActive("/admin/pacientes")}`}
->
-  <FaUserPlus />
-
-  <span>
-    Nuevo paciente
-  </span>
-</Link>
-
-<Link
-  to="/admin/biologicos"
-  onClick={cerrarMenu}
-  className={`admin-sidebar-link ${isActive("/admin/biologicos")}`}
->
-  <FaSyringe />
-  <span>Biológicos</span>
-</Link>
-
+          <Link
+            to="/admin/biologicos"
+            onClick={cerrarMenu}
+            className={`admin-sidebar-link ${isActive("/admin/biologicos")}`}
+          >
+            <FaSyringe />
+            <span>Biológicos</span>
+          </Link>
 
           <Link
             to="/admin/laboratorios"
             onClick={cerrarMenu}
             className={`admin-sidebar-link ${isActive("/admin/laboratorios")}`}
           >
-
             <FaFlask />
-
-            <span>
-              Laboratorios
-            </span>
-
+            <span>Laboratorios</span>
           </Link>
-
 
         </nav>
 
-
-        {/* PARTE INFERIOR */}
-
-        <div className="admin-sidebar-footer">
-
-
-          <Link
-            to="/"
-            className="admin-sidebar-link admin-sidebar-web"
-            onClick={cerrarMenu}
-          >
-
-            <FaGlobe />
-
-            <span>
-              Ver sitio web
-            </span>
-
-          </Link>
-
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="admin-sidebar-link admin-sidebar-logout"
-          >
-
-            <FaSignOutAlt />
-
-            <span>
-              Cerrar sesión
-            </span>
-
-          </button>
-
-
-        </div>
-
-
       </aside>
 
-
-      {/* =========================
-          CONTENIDO DEL PANEL
-      ========================= */}
+      {/* =====================================
+          CONTENIDO PRINCIPAL
+      ===================================== */}
 
       <main className="admin-contenido-principal">
-
         {children}
-
       </main>
 
-
     </div>
-
   );
-
 }
-
 
 export default AdminLayout;
