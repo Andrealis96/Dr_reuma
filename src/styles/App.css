@@ -31305,3 +31305,101 @@ svg.candado-bloqueo {
 .admin-sidebar-header-texto span {
   font-size: 10px !important;
 }
+
+
+
+/* =========================================================
+   DR. REUMA | CONTADORES MENSUALES Y MODALIDAD ADMINISTRATIVA
+   PEGAR SOLO UNA VEZ AL FINAL DE src/styles/App.css
+   ========================================================= */
+
+/* Encabezado de agenda: título a la izquierda, contadores a la derecha */
+.citas-agenda-hero.citas-agenda-hero-contadores {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: wrap !important;
+  gap: 16px !important;
+}
+.citas-agenda-hero-contadores .citas-header-main { flex: 1 1 380px; min-width: 0; }
+.agenda-resumen-mes { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
+.agenda-resumen-mes-titulo { color: #42606a; font-weight: 750; font-size: 12px; text-transform: capitalize; }
+.agenda-resumen-mes-tarjetas { display: flex; gap: 9px; }
+.agenda-resumen-mes-card {
+  min-width: 91px; padding: 9px 12px; border-radius: 15px;
+  display: grid; grid-template-columns: 20px auto; grid-template-rows: auto auto;
+  align-items: center; gap: 1px 6px; color: white;
+  box-shadow: 0 5px 12px rgba(17, 53, 66, .12);
+}
+.agenda-resumen-mes-card.presencial { background: #06b85c; }
+.agenda-resumen-mes-card.virtual { background: #0caec7; }
+.agenda-resumen-mes-card svg { grid-column: 1; grid-row: 1; font-size: 15px; }
+.agenda-resumen-mes-card strong { grid-column: 2; grid-row: 1; font-size: 25px; font-weight: 900; line-height: 1; }
+.agenda-resumen-mes-card span { grid-column: 1 / -1; grid-row: 2; font-size: 10px; font-weight: 750; text-align: center; }
+
+/* Selector en el bloque de la fecha seleccionada */
+.agenda-modalidad-dia-box {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px 12px;
+  background: #f0f9fb; border: 1px solid #d2e9ee;
+  border-radius: 13px; padding: 11px 13px; margin: 10px 0 14px;
+}
+.agenda-modalidad-dia-label { font-weight: 800; color: #123b48; font-size: 13px; display: inline-flex; gap: 7px; align-items: center; margin: 0; }
+.agenda-modalidad-dia-label svg { color: #069bb4; }
+.agenda-modalidad-dia-select {
+  color: #123b48; background: #fff; border: 1px solid #b8dce5;
+  border-radius: 9px; padding: 8px 9px; font-size: 14px; font-weight: 650;
+  max-width: 100%; width: 265px; min-height: 38px;
+}
+.agenda-modalidad-dia-box small { font-size: 11px; color: #546c76; flex-basis: 100%; }
+.modalidad-dia-calendario {
+  display: inline-block; padding: 2px 5px; border-radius: 6px;
+  color: #fff; font-size: 8px; font-weight: 900; line-height: 1.4; letter-spacing: .2px;
+}
+.modalidad-dia-calendario.virtual { background: #0cacc7; }
+.modalidad-dia-calendario.presencial { background: #06b85c; }
+
+@media (max-width: 768px) {
+  .citas-agenda-hero.citas-agenda-hero-contadores {
+    display: flex !important; flex-direction: column !important;
+    align-items: stretch !important; gap: 12px !important;
+  }
+  .citas-agenda-hero-contadores .citas-header-main { flex: auto; width: 100%; }
+  .agenda-resumen-mes { align-items: flex-start; width: 100%; }
+  .agenda-resumen-mes-tarjetas { width: 100%; gap: 9px; }
+  .agenda-resumen-mes-card { flex: 1 1 0; min-width: 0; max-width: 160px; }
+  .agenda-modalidad-dia-select { width: 100%; }
+  .agenda-modalidad-dia-box { align-items: stretch; }
+}
+
+
+/* AVISO DE MODALIDAD EXCEPCIONAL EN RESERVAS PÚBLICAS */
+.agenda-aviso-modalidad-especial {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin: 12px 0;
+  padding: 13px 16px;
+  border: 1px solid #ef9ca3;
+  border-left: 5px solid #ce2647;
+  border-radius: 12px;
+  background: #fff0f2;
+  color: #9c1732;
+  font-size: 14px;
+}
+.agenda-aviso-modalidad-especial svg { flex: none; margin-top: 3px; }
+.agenda-aviso-modalidad-especial div { display: flex; flex-direction: column; gap: 3px; }
+.agenda-aviso-modalidad-especial strong { font-weight: 800; }
+.agenda-aviso-modalidad-especial span { color: #762d3a; }
+.agenda-aviso-modalidad-presencial {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #e8f8f0;
+  color: #0e6d43;
+  font-size: 14px;
+  font-weight: 750;
+}
+@media (max-width: 600px) {
+  .agenda-aviso-modalidad-especial { padding: 11px 12px; font-size: 13px; }
+}

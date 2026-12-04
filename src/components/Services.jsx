@@ -105,6 +105,7 @@ numeroCredencial: "",
   const pasoAnteriorRef = useRef(1);
 
   const [horariosDisponibles, setHorariosDisponibles] = useState([]);
+  const [configDisponibilidadWeb, setConfigDisponibilidadWeb] = useState(null);
 
 
 
@@ -274,26 +275,38 @@ const limpiarTelefono10 = (valor = "") => String(valor).replace(/\D/g, "").slice
 
 const configAgendaRef = doc(db, "agendaPublicaV2", "config");
 
-const horariosParaFecha = (fecha, config) => {
+// La web utiliza únicamente la configuración pública y segura de disponibilidad.
+// Esto no agrega consultas nuevas: se aprovecha la suscripción ya existente.
+const modalidadPublicaDeFecha = (fecha, config) => {
+  const excepcion = config?.modalidades?.[fecha];
+  if (excepcion === "virtual" || excepcion === "presencial") return excepcion;
+  const dia = new Date(`${fecha}T12:00:00-03:00`).getUTCDay();
+  return dia === 6 ? "virtual" : "presencial";
+};
 
+const horariosParaFecha = (fecha, config) => {
   if (!config?.lista || config.bloqueados?.[fecha]) return [];
 
   const dia = new Date(`${fecha}T12:00:00-03:00`).getUTCDay();
-
+  const excepcion = config?.modalidades?.[fecha];
   let base = [];
 
-  if ([1, 2, 3].includes(dia)) base = ["15:00", "15:30", "16:00", "16:30", "17:00", "17:30"];
+  // Día explícitamente virtual desde Administración: horario extendido de tarde.
+  if (excepcion === "virtual") {
+    base = ["15:30", "16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00"];
+  } else if (excepcion === "presencial" && dia === 6) {
+    base = ["15:00", "15:30", "16:00", "16:30", "17:00", "17:30"];
+  } else {
+    if ([1, 2, 3].includes(dia)) base = ["15:00", "15:30", "16:00", "16:30", "17:00", "17:30"];
+    if (dia === 4) base = ["09:30", "10:00", "10:30", "11:00"];
+    if (dia === 5 && config.viernes?.[fecha] === "mañana") base = ["10:00", "10:30", "11:00", "11:30"];
+    if (dia === 5 && config.viernes?.[fecha] === "tarde") base = ["15:00", "15:30", "16:00", "16:30"];
+    if (dia === 6) base = ["10:00", "10:30", "11:00", "11:30"];
+  }
 
-  if (dia === 4) base = ["09:30", "10:00", "10:30", "11:00"];
-
-  if (dia === 5 && config.viernes?.[fecha] === "mañana") base = ["10:00", "10:30", "11:00", "11:30"];
-
-  if (dia === 5 && config.viernes?.[fecha] === "tarde") base = ["15:00", "15:30", "16:00", "16:30"];
-
-  if (dia === 6) base = ["10:00", "10:30", "11:00", "11:30"];
-
-  return base.filter(h => !config.ocupados?.[`${fecha}_${h}`] && !config.horasBloqueadas?.[`${fecha}_${h}`] && new Date(`${fecha}T${h}:00-03:00`).getTime() > Date.now());
-
+  return base.filter(h => !config.ocupados?.[`${fecha}_${h}`]
+    && !config.horasBloqueadas?.[`${fecha}_${h}`]
+    && new Date(`${fecha}T${h}:00-03:00`).getTime() > Date.now());
 };
 
 useEffect(() => {
@@ -308,11 +321,17 @@ useEffect(() => {
 
     if (snap.metadata.fromCache) return;
 
-    const disponibles = horariosParaFecha(fecha, snap.data());
+    const configuracion = snap.data();
+    const disponibles = horariosParaFecha(fecha, configuracion);
 
+    setConfigDisponibilidadWeb(configuracion);
     setHorariosDisponibles(disponibles);
 
-    setForm(prev => prev.fecha === fecha ? {...prev, hora: disponibles.includes(prev.hora) ? prev.hora : ""} : prev);
+    setForm(prev => prev.fecha === fecha ? {
+      ...prev,
+      tipo: modalidadPublicaDeFecha(fecha, configuracion),
+      hora: disponibles.includes(prev.hora) ? prev.hora : ""
+    } : prev);
 
   }, error => {
 
@@ -321,54 +340,6 @@ useEffect(() => {
     setHorariosDisponibles([]);
 
   });
-
-}, [form.fecha]);
-
-
-
-useEffect(() => {
-
-  if (!form.fecha) return;
-
-
-
-  const fechaObj = new Date(form.fecha + "T00:00:00");
-
-
-
-  const diaSemana = fechaObj
-
-    .toLocaleDateString("es-AR", { weekday: "long" })
-
-    .toLowerCase();
-
-
-
-  if (diaSemana === "sábado") {
-
-    setForm((prev) => ({
-
-      ...prev,
-
-      tipo: "virtual"
-
-    }));
-
-
-
-    return;
-
-  }
-
-
-
-  setForm((prev) => ({
-
-    ...prev,
-
-    tipo: "presencial"
-
-  }));
 
 }, [form.fecha]);
 
@@ -569,6 +540,9 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(form.fechaNacimiento)) {
       const snap = await tx.get(configAgendaRef);
 
       const config = snap.data();
+      if (modalidadPublicaDeFecha(form.fecha, config) !== citaFinal.tipo) {
+        throw new Error("Cambió la modalidad de atención de este día. Revisá los horarios disponibles.");
+      }
 
       if (!horariosParaFecha(form.fecha, config).includes(form.hora)) {
 
@@ -1242,7 +1216,7 @@ useEffect(() => {
 
           <strong>PRESENCIAL</strong>
 
-          <span>Lunes a viernes</span>
+          <span>Habitualmente lunes a viernes</span>
 
           <b>$60.000</b>
 
@@ -1258,7 +1232,7 @@ useEffect(() => {
 
           <strong>VIRTUAL</strong>
 
-          <span>Sábados</span>
+          <span>Sábados y días especiales</span>
 
           <b>$30.000</b>
 
@@ -1328,15 +1302,9 @@ useEffect(() => {
 
                   hora: "",
 
-                  tipo:
-
-                    e.target.value &&
-
-                    new Date(`${e.target.value}T12:00:00`).getDay() === 6
-
-                      ? "virtual"
-
-                      : "presencial",
+                  tipo: e.target.value
+                    ? modalidadPublicaDeFecha(e.target.value, configDisponibilidadWeb)
+                    : "presencial",
 
                 }));
 
@@ -1394,31 +1362,20 @@ useEffect(() => {
 
             >
 
-              <option value="">
+<option value="" disabled hidden>
+  {!form.fecha
+    ? "Elegí fecha"
+    : horariosDisponibles.length === 0
+    ? "❌ Sin horarios"
+    : "Elegí horario"}
+</option>
 
-                {!form.fecha
+{horariosDisponibles.map((h) => (
+  <option key={h} value={h}>
+    {`✅ ${h}`}
+  </option>
+))}
 
-                  ? "Elegí fecha"
-
-                  : horariosDisponibles.length === 0
-
-                  ? "Sin horarios"
-
-                  : "Elegí horario"}
-
-              </option>
-
-
-
-              {horariosDisponibles.map((h) => (
-
-                <option key={h} value={h}>
-
-                  {h}
-
-                </option>
-
-              ))}
 
             </select>
 
@@ -1432,7 +1389,33 @@ useEffect(() => {
 
 
 
-      {form.fecha && (
+      {/* AVISO DE DÍA CERRADO: solo cuando el administrador bloqueó la fecha */}
+      {form.fecha && configDisponibilidadWeb?.bloqueados?.[form.fecha] === true && (
+        <div className="agenda-aviso-modalidad-especial" role="status" aria-live="polite">
+          <FaExclamationCircle aria-hidden="true" />
+          <div>
+            <strong>Este día no habrá atención.</strong>
+            <span>El consultorio permanecerá cerrado. Por favor, elegí otra fecha disponible.</span>
+          </div>
+        </div>
+      )}
+
+      {form.fecha && !configDisponibilidadWeb?.bloqueados?.[form.fecha] && configDisponibilidadWeb?.modalidades?.[form.fecha] === "virtual" && (
+        <div className="agenda-aviso-modalidad-especial" role="status">
+          <FaVideo aria-hidden="true" />
+          <div>
+            <strong>Este día la atención será exclusivamente VIRTUAL.</strong>
+            <span>Videollamada por WhatsApp · $30.000 · Turnos de 15:30 a 19:00.</span>
+          </div>
+        </div>
+      )}
+      {form.fecha && !configDisponibilidadWeb?.bloqueados?.[form.fecha] && configDisponibilidadWeb?.modalidades?.[form.fecha] === "presencial" && (
+        <div className="agenda-aviso-modalidad-presencial" role="status">
+          Este día la atención será presencial · $60.000.
+        </div>
+      )}
+
+      {form.fecha && !configDisponibilidadWeb?.bloqueados?.[form.fecha] && (
 
         <div className="agenda-pasos-modalidad">
 

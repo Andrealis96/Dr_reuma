@@ -48,6 +48,7 @@ import {
   doc,
   getDoc,
   updateDoc,
+  setDoc,
   query,
   where,
   getDocs,
@@ -61,6 +62,8 @@ import { flushSync } from "react-dom";
 
 // Solo campos no identificatorios en este documento público.
 const refAgendaPublica = doc(db, "agendaPublicaV2", "config");
+// Configuración PRIVADA: las excepciones por fecha solo afectan a las citas administrativas.
+const refModalidadesAgendaAdmin = doc(db, "modalidadAgendaAdmin", "config");
 const claveHorarioPublico = (fecha, hora) => `${fecha}_${String(hora || "").trim().slice(0, 5)}`;
 const hoyPublico = () => {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {timeZone: "America/Argentina/Salta", year: "numeric", month: "2-digit", day: "2-digit"}).formatToParts(new Date()).map(x => [x.type, x.value]));
@@ -77,7 +80,8 @@ const cargarAgendaPublica = async () => {
         return snap.docs.map(d => d.data());
       })
     );
-    const nuevo = {lista: true, ocupados: {}, bloqueados: {}, horasBloqueadas: {}, viernes: {}};
+    const modalidadesPublicas = config.data()?.modalidades || {};
+    const nuevo = {lista: true, ocupados: {}, bloqueados: {}, horasBloqueadas: {}, viernes: {}, modalidades: modalidadesPublicas};
     for (const d of citas) if (d.fecha && d.hora) nuevo.ocupados[claveHorarioPublico(d.fecha, d.hora)] = true;
     for (const d of dias) if (d.fecha && d.activo) nuevo.bloqueados[d.fecha] = true;
     for (const d of horas) if (d.fecha && d.hora && d.activo) nuevo.horasBloqueadas[claveHorarioPublico(d.fecha, d.hora)] = true;
@@ -146,7 +150,7 @@ if (nuevaClave !== antiguaClave && cfg.ocupados[nuevaClave]) {
 const eliminarCitaConHorario = async id => cambiarAgendaPublica(async (tx, cfg) => {
   const ref = doc(db, "citas", id);
   const snap = await tx.get(ref);
-  if (!snap.exists()) return;
+  if (!snap.exists()) throw new Error("La cita ya no existe. Actualizá la Agenda antes de volver a intentar.");
   const d = snap.data();
   const clave = claveHorarioPublico(d.fecha, d.hora);
   const mismos = await getDocsFromServer(query(collection(db, "citas"), where("fecha", "==", d.fecha)));
@@ -205,6 +209,12 @@ useEffect(() => {
 
   const [showModal, setShowModal] = useState(false);
   const [citaEditar, setCitaEditar] = useState(null);
+  const [modalidadesDiaAdmin, setModalidadesDiaAdmin] = useState({});
+  const [guardandoModalidadDia, setGuardandoModalidadDia] = useState(false);
+  const [mesCalendario, setMesCalendario] = useState(() => {
+    const hoy = new Date();
+    return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  });
 
   const [fechaTablaCitas, setFechaTablaCitas] = useState(() => {
   const hoy = new Date();
@@ -566,6 +576,22 @@ useEffect(() => {
   setSearchParams
 ]);
 
+// Solo un documento privado para las excepciones de modalidad por día.
+// No se publica en agendaPublicaV2/config y no añade consultas de colecciones completas.
+useEffect(() => {
+  const unsub = onSnapshot(
+    refModalidadesAgendaAdmin,
+    (snap) => {
+      const dias = snap.exists() ? snap.data()?.dias : {};
+      setModalidadesDiaAdmin(
+        dias && typeof dias === "object" && !Array.isArray(dias) ? dias : {}
+      );
+    },
+    (error) => console.error("No se pudieron cargar modalidades administrativas:", error)
+  );
+  return () => unsub();
+}, []);
+
 useEffect(() => {
   const unsub = onSnapshot(collection(db, "historiasClinicas"), (snap) => {
     const data = snap.docs.map((d) => ({
@@ -699,7 +725,7 @@ useEffect(() => {
 
   const horarios = obtenerHorariosDisponibles(diaSeleccionado);
   setHorariosDisponibles(horarios);
-}, [diaSeleccionado, citasDB, viernesAgenda, bloqueos, bloqueosHora]);
+}, [diaSeleccionado, citasDB, viernesAgenda, bloqueos, bloqueosHora, modalidadesDiaAdmin]);
 
 useEffect(() => {
   const unsub = onSnapshot(collection(db, "bloqueosAgenda"), (snap) => {
@@ -865,7 +891,15 @@ const obtenerHorariosDisponibles = (fecha) => {
 
   let base = [];
 
-  if (day === 1 || day === 2 || day === 3) {
+  // Excepción para el día: solo turnos virtuales de 15:30 a 19:00.
+  // Los sábados SIN excepción mantienen sus horarios habituales.
+  if (modalidadesDiaAdmin[fecha] === "virtual") {
+    base = ["15:30", "16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00"];
+  }
+  else if (modalidadesDiaAdmin[fecha] === "presencial" && day === 6) {
+    base = ["15:00", "15:30", "16:00", "16:30", "17:00", "17:30"];
+  }
+  else if (day === 1 || day === 2 || day === 3) {
   base = generarHorarios("15:00", "18:00");
   base.unshift("14:45"); // lo agrega al inicio
 }
@@ -1024,18 +1058,67 @@ const fechaISODesdeDate = (fecha) => {
 
 
 
+// Contadores: citas (no bloqueos) del mes VISIBLE en el calendario.
+// Se usa la lista que Agenda ya tiene en memoria: CERO lecturas adicionales.
+const resumenMensual = citasDB.reduce(
+  (total, cita) => {
+    if (!String(cita.fecha || "").startsWith(`${mesCalendario}-`)) return total;
+    if (cita.tipo === "virtual") total.virtuales += 1;
+    else total.presenciales += 1;
+    return total;
+  },
+  { presenciales: 0, virtuales: 0 }
+);
+
+const nombreMesCalendario = new Date(`${mesCalendario}-01T12:00:00`)
+  .toLocaleDateString("es-AR", { month: "long", year: "numeric" });
+
 const obtenerTipoCitaPorFecha = (fecha) => {
   if (!fecha) return "presencial";
+  const excepcion = modalidadesDiaAdmin[fecha];
+  if (excepcion === "virtual" || excepcion === "presencial") return excepcion;
 
   const [anio, mes, dia] = fecha.split("-").map(Number);
   const fechaLocal = new Date(anio, mes - 1, dia);
-  const numeroDia = fechaLocal.getDay();
+  return fechaLocal.getDay() === 6 ? "virtual" : "presencial";
+};
 
-  // 6 = sábado
-  if (numeroDia === 6) return "virtual";
+// Configuración por día: solo se aplica por defecto a las NUEVAS citas de administración.
+// Las citas ya creadas nunca se cambian automáticamente.
+const guardarModalidadDiaAdmin = async (modalidad) => {
+  if (!diaSeleccionado || guardandoModalidadDia) return;
+  if (!["automatico", "presencial", "virtual"].includes(modalidad)) return;
 
-  // lunes a viernes
-  return "presencial";
+  setGuardandoModalidadDia(true);
+  try {
+    // Un cambio del día se publica en ambas configuraciones EN LA MISMA transacción.
+    // En el documento público solo se comparte la fecha y la modalidad, nunca datos clínicos.
+    const fechaElegida = diaSeleccionado;
+    await runTransaction(db, async (tx) => {
+      const publico = await tx.get(refAgendaPublica);
+      if (!publico.exists() || !publico.data()?.lista) {
+        throw new Error("La disponibilidad web no está inicializada.");
+      }
+      tx.set(refModalidadesAgendaAdmin, {
+        dias: { [fechaElegida]: modalidad }
+      }, { merge: true });
+      tx.update(refAgendaPublica, {
+        modalidades: {
+          ...(publico.data()?.modalidades || {}),
+          [fechaElegida]: modalidad
+        }
+      });
+    });
+  } catch (error) {
+    console.error("Error al guardar modalidad del día:", error);
+    await Swal.fire({
+      icon: "error",
+      title: "No se pudo cambiar la modalidad",
+      text: "Revisá la conexión a Firebase y volvé a intentar."
+    });
+  } finally {
+    setGuardandoModalidadDia(false);
+  }
 };
 
 const cambiarDiaTablaCitas = (dias) => {
@@ -1707,7 +1790,7 @@ const enfocarCitaGuardada = (id, datos) => {
   // ================= GUARDAR =================
 const guardarCita = async (data) => {
   try {
-  const tipoCorrecto = obtenerTipoCitaPorFecha(data.fecha);
+  const tipoCorrecto = data.tipo === "virtual" ? "virtual" : "presencial";
 
   const cambioFechaOHora =
     citaEditar &&
@@ -1798,6 +1881,11 @@ if (citaEditar) {
 
   await guardarCitaConHorario(idEditada, dataFinal);
 
+  // Reflejar la operación ya confirmada sin esperar al listener de Firebase.
+  setCitasDB((actuales) =>
+    actuales.map((c) => c.id === idEditada ? { ...c, ...dataFinal } : c)
+  );
+
   setCitaEditar(null);
   setShowModal(false);
 
@@ -1809,6 +1897,13 @@ if (citaEditar) {
 
 // Crear una cita nueva
 const nuevoId = await guardarCitaConHorario(null, dataFinal);
+
+// La escritura terminó: mostrar la tarjeta sin esperar a la próxima emisión del listener.
+setCitasDB((actuales) =>
+  actuales.some((c) => c.id === nuevoId)
+    ? actuales
+    : [...actuales, { id: nuevoId, ...dataFinal, createdAt: new Date() }]
+);
 
 setShowModal(false);
 
@@ -2675,7 +2770,7 @@ return (
 )}
 
 {/* HEADER */}
-<div className="citas-header-top citas-agenda-hero ">
+<div className="citas-header-top citas-agenda-hero citas-agenda-hero-contadores">
 
   <div className="citas-header-main">
     <div className="citas-header-badge">
@@ -2694,6 +2789,25 @@ return (
   </div>
 
 </div>
+  </div>
+
+  {/* Contadores de turnos del mes que se muestra en el calendario */}
+  <div className="agenda-resumen-mes" aria-label={`Turnos de ${nombreMesCalendario}`}>
+    <div className="agenda-resumen-mes-titulo">
+      {nombreMesCalendario} · {resumenMensual.presenciales + resumenMensual.virtuales} turnos
+    </div>
+    <div className="agenda-resumen-mes-tarjetas">
+      <div className="agenda-resumen-mes-card presencial" title="Citas presenciales del mes">
+        <FaStethoscope aria-hidden="true" />
+        <strong>{resumenMensual.presenciales}</strong>
+        <span>Presencial</span>
+      </div>
+      <div className="agenda-resumen-mes-card virtual" title="Citas virtuales del mes">
+        <FaVideo aria-hidden="true" />
+        <strong>{resumenMensual.virtuales}</strong>
+        <span>Virtual</span>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2857,6 +2971,11 @@ return (
   showNonCurrentDates={false}
   fixedWeekCount={false}
   initialView="dayGridMonth"
+  datesSet={({ view }) => {
+    const inicio = view.currentStart;
+    const mes = `${inicio.getFullYear()}-${String(inicio.getMonth() + 1).padStart(2, "0")}`;
+    setMesCalendario(actual => actual === mes ? actual : mes);
+  }}
   events={eventos}
   height="auto"
   hiddenDays={[0]}
@@ -2906,6 +3025,12 @@ dayCellContent={(arg) => {
           {configViernes.turno === "mañana"
             ? "MAÑANA"
             : "TARDE"}
+        </span>
+      )}
+
+      {["presencial", "virtual"].includes(modalidadesDiaAdmin[fecha]) && (
+        <span className={`modalidad-dia-calendario ${modalidadesDiaAdmin[fecha]}`}>
+          {modalidadesDiaAdmin[fecha] === "virtual" ? "VIRTUAL" : "PRESENCIAL"}
         </span>
       )}
 
@@ -3088,6 +3213,28 @@ eventClick={(info) => {
       <FaChevronRight />
     </button>
   </div>
+</div>
+
+{/* Modalidad administrativa del día: no cambia citas guardadas ni la web pública. */}
+<div className="agenda-modalidad-dia-box">
+  <label className="agenda-modalidad-dia-label" htmlFor="agenda-modalidad-dia-select">
+    <FaVideo aria-hidden="true" /> Modalidad para nuevas citas de este día
+  </label>
+  <select
+    id="agenda-modalidad-dia-select"
+    className="agenda-modalidad-dia-select"
+    value={modalidadesDiaAdmin[diaSeleccionado] || "automatico"}
+    onChange={(e) => guardarModalidadDiaAdmin(e.target.value)}
+    disabled={guardandoModalidadDia}
+  >
+    <option value="automatico">Automática (sábado virtual / otros presencial)</option>
+    <option value="presencial">Presencial</option>
+    <option value="virtual">Virtual</option>
+  </select>
+  <small>
+    Por defecto: <strong>{obtenerTipoCitaPorFecha(diaSeleccionado) === "virtual" ? "Virtual" : "Presencial"}</strong>.
+    Al cambiarla, también se actualizan los horarios públicos. Las citas ya guardadas no se modifican.
+  </small>
 </div>
 
 <div className="mb-3">
@@ -3474,10 +3621,12 @@ horariosDisponibles.map(h => {
   }}
   onGuardar={guardarCita}
   citaEditar={citaEditar}
-  fechaSeleccionada={fechaSeleccionada || diaSeleccionado}
+  fechaSeleccionada={citaEditar ? citaEditar.fecha : (diaSeleccionado || fechaSeleccionada)}
   horariosDisponibles={horariosDisponibles}
   horaPreseleccionada={horaPreseleccionada}
-  tipoPreseleccionado={obtenerTipoCitaPorFecha(fechaSeleccionada || diaSeleccionado)}
+  tipoPreseleccionado={obtenerTipoCitaPorFecha(citaEditar ? citaEditar.fecha : (diaSeleccionado || fechaSeleccionada))}
+  modalidadesPorFecha={modalidadesDiaAdmin}
+  citasPrevias={citasDB}
   obtenerHorariosDisponibles={obtenerHorariosDisponibles}
 />
 <ModalDetalle
@@ -3510,10 +3659,36 @@ horariosDisponibles.map(h => {
     setShowModal(true);
   }}
   onEliminar={async (cita) => {
+    if (!cita?.id) return;
+
     setShowDetalle(false);
     setCitaSeleccionada(null);
 
-    await eliminarCitaConHorario(cita.id);
+    // Mostrar progreso: la eliminación requiere comprobar y liberar el horario.
+    Swal.fire({
+      title: "Eliminando cita...",
+      text: "Actualizando Agenda y disponibilidad de turnos.",
+      allowOutsideClick: false,
+      allowEscapeKey: false,
+      showConfirmButton: false,
+      didOpen: () => Swal.showLoading()
+    });
+
+    try {
+      await eliminarCitaConHorario(cita.id);
+      Swal.close();
+      // Reflejar únicamente después de que Firebase confirme la eliminación.
+      setCitasDB((actuales) => actuales.filter((c) => c.id !== cita.id));
+      mostrarMensajeGuardadoCita("CITA ELIMINADA");
+    } catch (error) {
+      Swal.close();
+      console.error("Error al eliminar cita:", error);
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo eliminar la cita",
+        text: error?.message || "Revisá la conexión e intentá nuevamente."
+      });
+    }
   }}
 />
 {showModalNota && (

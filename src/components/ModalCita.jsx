@@ -1,8 +1,6 @@
 import { Modal, Button } from "react-bootstrap";
 import { InputGroup, Form } from "react-bootstrap";
 import { useEffect, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase";
 import {
   formatearNombre,
   soloNumeros,
@@ -63,6 +61,8 @@ function ModalCita({
   horaPreseleccionada,
   horariosDisponibles,
   tipoPreseleccionado,
+  modalidadesPorFecha = {},
+  citasPrevias = [],
   obtenerHorariosDisponibles
 }) {
   const [nombre, setNombre] = useState("");
@@ -78,23 +78,18 @@ function ModalCita({
   const [numeroCredencial, setNumeroCredencial] = useState("");
   const [sexo, setSexo] = useState("Femenino");
   const [motivoConsulta, setMotivoConsulta] = useState("");
+  const [guardando, setGuardando] = useState(false);
   const [horasDisponibles, setHorasDisponibles] = useState([]);
 
   const obtenerTipoPorFecha = (fechaISO) => {
-  if (!fechaISO) return "presencial";
-
-  const [anio, mes, dia] = fechaISO.split("-").map(Number);
-  const fechaLocal = new Date(anio, mes - 1, dia);
-  const diaSemana = fechaLocal.getDay();
-
-  // 6 = sábado
-  if (diaSemana === 6) return "virtual";
-
-  return "presencial";
-};
+    if (!fechaISO) return "presencial";
+    const especial = modalidadesPorFecha[fechaISO];
+    if (especial === "presencial" || especial === "virtual") return especial;
+    const [anio, mes, dia] = fechaISO.split("-").map(Number);
+    return new Date(anio, mes - 1, dia).getDay() === 6 ? "virtual" : "presencial";
+  };
 
   const [busquedaPacienteModal, setBusquedaPacienteModal] = useState("");
-  const [citasPrevias, setCitasPrevias] = useState([]);
 
 const limpiarTelefono10 = (telefono = "") => {
   let numero = telefono.toString().replace(/\D/g, "");
@@ -174,11 +169,11 @@ useEffect(() => {
 
   // fecha y hora seleccionada
 useEffect(() => {
-  if (fechaSeleccionada) {
+  if (fechaSeleccionada && !citaEditar) {
     setFecha(fechaSeleccionada);
     setTipo(tipoPreseleccionado || obtenerTipoPorFecha(fechaSeleccionada));
   }
-}, [fechaSeleccionada, tipoPreseleccionado]);
+}, [fechaSeleccionada, tipoPreseleccionado, citaEditar]);
 
 useEffect(() => {
   if (!show) return;
@@ -227,18 +222,6 @@ useEffect(() => {
   cargar();
 }, [fecha, obtenerHorariosDisponibles]);
 
-useEffect(() => {
-  const unsub = onSnapshot(collection(db, "citas"), (snap) => {
-    const data = snap.docs.map((d) => ({
-      id: d.id,
-      ...d.data()
-    }));
-
-    setCitasPrevias(data);
-  });
-
-  return () => unsub();
-}, []);
 
 const handleGuardar = async () => {
   if (!nombre.trim() || !fecha || !hora) return;
@@ -254,7 +237,11 @@ const handleGuardar = async () => {
   const nombresFinal = formatearNombre(nombre).trim();
   const apellidosFinal = formatearNombre(apellidos).trim();
 
-  const ok = await onGuardar({
+  if (guardando) return;
+  setGuardando(true);
+
+  try {
+    const ok = await onGuardar({
     nombres: nombresFinal,
     apellidos: apellidosFinal,
     nombre: generarNombreCompleto(nombresFinal, apellidosFinal),
@@ -262,7 +249,7 @@ const handleGuardar = async () => {
     Dni: soloNumeros(Dni),
     fecha,
 hora,
-tipo: obtenerTipoPorFecha(fecha),
+tipo: tipo === "virtual" ? "virtual" : "presencial",
 fechaNacimiento,
     obraSocial: formatearObraSocial(obraSocial).trim(),
     numeroCredencial: formatearCredencial(numeroCredencial),
@@ -270,8 +257,14 @@ fechaNacimiento,
     motivoConsulta: motivoConsulta.trim(),
   });
 
-  if (ok !== false) {
-    onHide();
+    if (ok !== false) {
+      onHide();
+    }
+  } catch (error) {
+    console.error("Error inesperado guardando la cita:", error);
+    alert("No se pudo guardar la cita. Revisá la conexión e intentá nuevamente.");
+  } finally {
+    setGuardando(false);
   }
 };
 
@@ -354,7 +347,14 @@ const seleccionarPacientePrevio = (cita) => {
 };
 
   return (
-    <Modal show={show} onHide={onHide} centered className="modal-cita-form">
+    <Modal
+      show={show}
+      onHide={guardando ? () => {} : onHide}
+      backdrop={guardando ? "static" : true}
+      keyboard={!guardando}
+      centered
+      className="modal-cita-form"
+    >
 
       <Modal.Header className="cabecera-detallecita" closeButton>
         <Modal.Title>
@@ -584,6 +584,21 @@ const seleccionarPacientePrevio = (cita) => {
             />
             </InputGroup>
 
+        {/* El usuario administrativo puede elegir una modalidad distinta a la del día. */}
+        <InputGroup className="mb-2">
+          <InputGroup.Text>
+            <FaLaptopMedical className="celeste" />
+          </InputGroup.Text>
+          <Form.Select
+            value={tipo}
+            onChange={(e) => setTipo(e.target.value)}
+            aria-label="Modalidad de esta cita"
+          >
+            <option value="presencial">Presencial</option>
+            <option value="virtual">Virtual / videollamada</option>
+          </Form.Select>
+        </InputGroup>
+
         <InputGroup className="mb-2">
             <InputGroup.Text>
                 <FaClock className="celeste"/>
@@ -615,13 +630,12 @@ const seleccionarPacientePrevio = (cita) => {
 
       <Modal.Footer>
 
-        <Button variant="secondary" onClick={onHide}>
+        <Button variant="secondary" onClick={onHide} disabled={guardando}>
           CANCELAR
         </Button>
 
-        <Button 
-            onClick={handleGuardar}>
-          GUARDAR
+        <Button onClick={handleGuardar} disabled={guardando}>
+          {guardando ? "GUARDANDO..." : "GUARDAR"}
         </Button>
 
       </Modal.Footer>
